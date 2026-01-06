@@ -1,0 +1,105 @@
+# ====================================
+# Share Service Configuration
+# ====================================
+server:
+  port: 8085
+
+spring:
+  application:
+    name: share-service
+  
+  # ====================================
+  # Database - PostgreSQL
+  # ====================================
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/docplatform_shares}
+    username: ${DATABASE_USER:postgres}
+    password: ${DATABASE_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+    open-in-view: false
+
+# ====================================
+# Eureka Client Configuration
+# ====================================
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URI:http://admin:admin@localhost:8761/eureka}
+    fetch-registry: true
+    register-with-eureka: true
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${random.uuid}
+
+# ====================================
+# Feign Client Configuration
+# ====================================
+spring.cloud.openfeign:
+  circuitbreaker:
+    enabled: true
+  client:
+    config:
+      default:
+        connectTimeout: 5000
+        readTimeout: 5000
+        loggerLevel: BASIC
+
+# ====================================
+# Resilience4j Circuit Breaker
+# ====================================
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+    instances:
+      document-service:
+        baseConfig: default
+      user-service:
+        baseConfig: default
+
+# ====================================
+# SpringDoc OpenAPI / Swagger
+# ====================================
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
+
+# ====================================
+# Actuator Configuration
+# ====================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+# ====================================
+# Logging
+# ====================================
+logging:
+  level:
+    root: INFO
+    com.docplatform.share: DEBUG
+    org.springframework.cloud.openfeign: DEBUG

@@ -1,0 +1,256 @@
+# ============================================
+# Document Platform - Docker Compose
+# Production-ready microservices orchestration
+# ============================================
+
+services:
+  # ==========================================
+  # INFRASTRUCTURE SERVICES
+  # ==========================================
+
+  # PostgreSQL for User Service
+  postgres-users:
+    image: postgres:16-alpine
+    container_name: docplatform-postgres-users
+    environment:
+      POSTGRES_DB: docplatform_users
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres-users-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks:
+      - docplatform-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d docplatform_users" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # PostgreSQL for Document Service
+  postgres-documents:
+    image: postgres:16-alpine
+    container_name: docplatform-postgres-documents
+    environment:
+      POSTGRES_DB: docplatform_documents
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres-documents-data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    networks:
+      - docplatform-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d docplatform_documents" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # PostgreSQL for Share Service
+  postgres-shares:
+    image: postgres:16-alpine
+    container_name: docplatform-postgres-shares
+    environment:
+      POSTGRES_DB: docplatform_shares
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres-shares-data:/var/lib/postgresql/data
+    ports:
+      - "5435:5432"
+    networks:
+      - docplatform-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d docplatform_shares" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Redis for API Gateway (Rate Limiting & Caching)
+  redis:
+    image: redis:7-alpine
+    container_name: docplatform-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - docplatform-network
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ==========================================
+  # EUREKA SERVICE DISCOVERY
+  # ==========================================
+  eureka-server:
+    build:
+      context: .
+      dockerfile: eureka-server/Dockerfile
+    container_name: docplatform-eureka
+    environment:
+      - EUREKA_USER=${EUREKA_USER:-admin}
+      - EUREKA_PASSWORD=${EUREKA_PASSWORD:-admin}
+    ports:
+      - "8761:8761"
+    networks:
+      - docplatform-network
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8761/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+
+  # ==========================================
+  # API GATEWAY
+  # ==========================================
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: docplatform-gateway
+    environment:
+      - EUREKA_URI=http://admin:admin@eureka-server:8761/eureka
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - JWT_SECRET=${JWT_SECRET:-your-256-bit-secret-key-here-change-in-production-must-be-32-chars}
+    ports:
+      - "8080:8080"
+    networks:
+      - docplatform-network
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8080/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  # ==========================================
+  # BUSINESS MICROSERVICES
+  # ==========================================
+
+  # User Service
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    container_name: docplatform-user-service
+    environment:
+      - EUREKA_URI=http://admin:admin@eureka-server:8761/eureka
+      - DATABASE_URL=jdbc:postgresql://postgres-users:5432/docplatform_users
+      - DATABASE_USER=${POSTGRES_USER:-postgres}
+      - DATABASE_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "8082:8082"
+    networks:
+      - docplatform-network
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      postgres-users:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8082/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  # Document Service
+  document-service:
+    build:
+      context: .
+      dockerfile: document-service/Dockerfile
+    container_name: docplatform-document-service
+    environment:
+      - EUREKA_URI=http://admin:admin@eureka-server:8761/eureka
+      - DATABASE_URL=jdbc:postgresql://postgres-documents:5432/docplatform_documents
+      - DATABASE_USER=${POSTGRES_USER:-postgres}
+      - DATABASE_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "8083:8083"
+    networks:
+      - docplatform-network
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      postgres-documents:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8083/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  # Share Service
+  share-service:
+    build:
+      context: .
+      dockerfile: share-service/Dockerfile
+    container_name: docplatform-share-service
+    environment:
+      - EUREKA_URI=http://admin:admin@eureka-server:8761/eureka
+      - DATABASE_URL=jdbc:postgresql://postgres-shares:5432/docplatform_shares
+      - DATABASE_USER=${POSTGRES_USER:-postgres}
+      - DATABASE_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "8085:8085"
+    networks:
+      - docplatform-network
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      postgres-shares:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      document-service:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8085/actuator/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+
+# ==========================================
+# NETWORKS
+# ==========================================
+networks:
+  docplatform-network:
+    driver: bridge
+    name: docplatform-network
+
+# ==========================================
+# VOLUMES
+# ==========================================
+volumes:
+  postgres-users-data:
+    name: docplatform-postgres-users
+  postgres-documents-data:
+    name: docplatform-postgres-documents
+  postgres-shares-data:
+    name: docplatform-postgres-shares
+  redis-data:
+    name: docplatform-redis

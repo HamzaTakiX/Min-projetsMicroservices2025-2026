@@ -1,0 +1,71 @@
+# ====================================
+# Eureka Server Configuration
+# ====================================
+server:
+  port: 8761
+
+spring:
+  application:
+    name: eureka-server
+  
+  # Security Configuration
+  security:
+    user:
+      name: ${EUREKA_USER:admin}
+      password: ${EUREKA_PASSWORD:admin}
+
+# ====================================
+# Eureka Server Settings
+# ====================================
+eureka:
+  instance:
+    hostname: localhost
+    prefer-ip-address: true
+  
+  client:
+    # Ce serveur ne s'enregistre pas lui-même
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: http://${eureka.instance.hostname}:${server.port}/eureka/
+  
+  server:
+    # Temps d'attente avant d'évincer les instances non-répondantes
+    eviction-interval-timer-in-ms: 5000
+    # Désactiver le self-preservation en dev (activer en prod)
+    enable-self-preservation: false
+    # Seuil de renouvellement
+    renewal-percent-threshold: 0.85
+
+# ====================================
+# Actuator Endpoints
+# ====================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  info:
+    env:
+      enabled: true
+
+# ====================================
+# Application Info
+# ====================================
+info:
+  app:
+    name: Eureka Server
+    description: Service Discovery for Document Platform
+    version: 1.0.0
+
+# ====================================
+# Logging
+# ====================================
+logging:
+  level:
+    root: INFO
+    com.netflix.eureka: INFO
+    com.netflix.discovery: INFO

@@ -1,0 +1,265 @@
+# ====================================
+# API Gateway Configuration
+# Base Path: /doc-platform
+# ====================================
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  
+  # ====================================
+  # Cloud Gateway Routes
+  # ====================================
+  cloud:
+    gateway:
+      # Configuration globale
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:3000"
+              - "http://localhost:4200"
+              - "http://localhost:5173"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - PATCH
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            exposedHeaders:
+              - Authorization
+              - X-Total-Count
+              - X-Page-Number
+              - X-Page-Size
+              - Content-Disposition
+            maxAge: 3600
+      
+      # Activer la découverte automatique des services
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      
+      # Filtres par défaut
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+      
+      # ==========================================
+      # Routes des microservices
+      # Base path: /doc-platform
+      # Load Balancing: lb://SERVICE-NAME
+      # IMPORTANT: Specific routes (Swagger) MUST come BEFORE general routes
+      # ==========================================
+      routes:
+        # ==========================================
+        # Swagger UI Aggregation Routes (MUST BE FIRST)
+        # ==========================================
+        - id: document-service-swagger
+          uri: lb://DOCUMENT-SERVICE
+          predicates:
+            - Path=/doc-platform/documents/v3/api-docs,/doc-platform/documents/v3/api-docs/**
+          filters:
+            - RewritePath=/doc-platform/documents/v3/api-docs(?<segment>.*), /v3/api-docs${segment}
+
+        - id: user-service-swagger
+          uri: lb://USER-SERVICE
+          predicates:
+            - Path=/doc-platform/users/v3/api-docs,/doc-platform/users/v3/api-docs/**
+          filters:
+            - RewritePath=/doc-platform/users/v3/api-docs(?<segment>.*), /v3/api-docs${segment}
+
+        - id: share-service-swagger
+          uri: lb://SHARE-SERVICE
+          predicates:
+            - Path=/doc-platform/shares/v3/api-docs,/doc-platform/shares/v3/api-docs/**
+          filters:
+            - RewritePath=/doc-platform/shares/v3/api-docs(?<segment>.*), /v3/api-docs${segment}
+
+        # ==========================================
+        # Document Service - /doc-platform/documents/**
+        # ==========================================
+        - id: document-service
+          uri: lb://DOCUMENT-SERVICE
+          predicates:
+            - Path=/doc-platform/documents,/doc-platform/documents/**
+          filters:
+            - RewritePath=/doc-platform/documents(?<segment>/?.*), /api/documents${segment}
+            - name: CircuitBreaker
+              args:
+                name: documentCircuitBreaker
+                fallbackUri: forward:/fallback/documents
+          metadata:
+            cors:
+              allowedOrigins: '*'
+
+        # ==========================================
+        # User Service - /doc-platform/users/**
+        # ==========================================
+        - id: user-service
+          uri: lb://USER-SERVICE
+          predicates:
+            - Path=/doc-platform/users,/doc-platform/users/**
+          filters:
+            - RewritePath=/doc-platform/users(?<segment>/?.*), /api/users${segment}
+            - name: CircuitBreaker
+              args:
+                name: userCircuitBreaker
+                fallbackUri: forward:/fallback/users
+          metadata:
+            cors:
+              allowedOrigins: '*'
+
+        # ==========================================
+        # Share Service - /doc-platform/shares/**
+        # ==========================================
+        - id: share-service
+          uri: lb://SHARE-SERVICE
+          predicates:
+            - Path=/doc-platform/shares,/doc-platform/shares/**
+          filters:
+            - RewritePath=/doc-platform/shares(?<segment>/?.*), /api/shares${segment}
+            - name: CircuitBreaker
+              args:
+                name: shareCircuitBreaker
+                fallbackUri: forward:/fallback/shares
+          metadata:
+            cors:
+              allowedOrigins: '*'
+
+        # ==========================================
+        # Auth Service - /doc-platform/auth/**
+        # ==========================================
+        - id: auth-service
+          uri: lb://AUTH-SERVICE
+          predicates:
+            - Path=/doc-platform/auth/**
+          filters:
+            - RewritePath=/doc-platform/auth/(?<segment>.*), /api/auth/${segment}
+            - name: CircuitBreaker
+              args:
+                name: authCircuitBreaker
+                fallbackUri: forward:/fallback/auth
+
+  # ====================================
+  # Redis Configuration (Rate Limiting)
+  # ====================================
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+# ====================================
+# Eureka Client Configuration
+# ====================================
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URI:http://admin:admin@localhost:8761/eureka}
+    fetch-registry: true
+    register-with-eureka: true
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${random.uuid}
+
+# ====================================
+# Resilience4j Circuit Breaker
+# ====================================
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 5s
+        failureRateThreshold: 50
+        eventConsumerBufferSize: 10
+    instances:
+      authCircuitBreaker:
+        baseConfig: default
+      userCircuitBreaker:
+        baseConfig: default
+      documentCircuitBreaker:
+        baseConfig: default
+      shareCircuitBreaker:
+        baseConfig: default
+
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 10s
+
+# ====================================
+# SpringDoc OpenAPI - Gateway Aggregation
+# ====================================
+springdoc:
+  swagger-ui:
+    enabled: true
+    path: /doc-platform/swagger-ui.html
+    urls:
+      - name: Document Service
+        url: /doc-platform/documents/v3/api-docs
+      - name: User Service
+        url: /doc-platform/users/v3/api-docs
+      - name: Share Service
+        url: /doc-platform/shares/v3/api-docs
+    config-url: /doc-platform/v3/api-docs/swagger-config
+    disable-swagger-default-url: true
+  api-docs:
+    enabled: true
+    path: /doc-platform/v3/api-docs
+  cache:
+    disabled: true
+
+# ====================================
+# JWT Configuration
+# ====================================
+jwt:
+  secret: ${JWT_SECRET:your-256-bit-secret-key-here-change-in-production-must-be-at-least-32-chars}
+  expiration: 86400000
+  header: Authorization
+  prefix: "Bearer "
+
+# ====================================
+# Actuator Configuration
+# ====================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+# ====================================
+# Logging
+# ====================================
+logging:
+  level:
+    root: INFO
+    org.springframework.cloud.gateway: DEBUG
+    org.springframework.security: DEBUG
+    io.github.resilience4j: DEBUG
+
+# ====================================
+# Custom CORS Configuration
+# ====================================
+cors:
+  allowed-origins: "http://localhost:3000,http://localhost:4200,http://localhost:5173"
+  allowed-methods: "GET,POST,PUT,DELETE,PATCH,OPTIONS"
+  allowed-headers: "*"
+  allow-credentials: true
+  max-age: 3600
